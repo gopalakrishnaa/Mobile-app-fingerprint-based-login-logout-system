@@ -1,0 +1,7 @@
+{
+  "name": "SiteSafe Attendance",
+  "description": "Fingerprint-based attendance logger for construction sites with geolocation verification and AI reporting.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
