@@ -38,9 +38,19 @@ export interface AttendanceLog {
   };
 }
 
+export interface WorkLog {
+  id: string;
+  timestamp: number;
+  imageUrl?: string;
+  videoUrl?: string;
+  description: string;
+  uploadedBy: 'CONTRACTOR' | 'OWNER';
+}
+
 export enum AppView {
   HOME = 'HOME',
   SCANNER = 'SCANNER',
   ADMIN_DASHBOARD = 'ADMIN_DASHBOARD',
-  REGISTER_WORKER = 'REGISTER_WORKER'
+  REGISTER_WORKER = 'REGISTER_WORKER',
+  WORK_LOG = 'WORK_LOG'
 }
