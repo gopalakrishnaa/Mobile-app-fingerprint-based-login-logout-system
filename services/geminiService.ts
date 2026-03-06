@@ -1,24 +1,23 @@
-import { GoogleGenAI } from "@google/genai";
 import { AttendanceLog, Worker } from "../types";
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
+/**
+ * Generates a daily site report by sending attendance data to the server-side
+ * proxy at /api/report. The Gemini API key stays on the server.
+ */
 export const generateSiteReport = async (logs: AttendanceLog[], workers: Worker[]): Promise<string> => {
   if (logs.length === 0) return "No attendance data available to analyze.";
 
   const today = new Date().toLocaleDateString();
-  
-  // Calculate raw stats
+
   const distinctWorkers = new Set(logs.map(l => l.workerId)).size;
   const activeWorkerIds = Array.from(new Set(logs.map(l => l.workerId)));
-  
-  // Create a summary of who worked and their KYC status
+
   const workerSummaries = activeWorkerIds.map(id => {
     const worker = workers.find(w => w.id === id);
     const workerLogs = logs.filter(l => l.workerId === id);
     const login = workerLogs.find(l => l.type === 'LOGIN');
     const logout = workerLogs.find(l => l.type === 'LOGOUT');
-    
+
     return `
       Name: ${worker?.name || 'Unknown'}
       Role: ${worker?.role}
@@ -48,14 +47,21 @@ export const generateSiteReport = async (logs: AttendanceLog[], workers: Worker[
   `;
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
+    const response = await fetch('/api/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
     });
-    
-    return response.text || "Could not generate report.";
+
+    if (!response.ok) {
+      const err = await response.json();
+      return err.error || 'Error generating AI report.';
+    }
+
+    const data = await response.json();
+    return data.text || "Could not generate report.";
   } catch (error) {
-    console.error("Gemini Error:", error);
-    return "Error generating AI report. Please check API key connection.";
+    console.error("Report fetch error:", error);
+    return "Error generating AI report. Please check the server connection.";
   }
 };
