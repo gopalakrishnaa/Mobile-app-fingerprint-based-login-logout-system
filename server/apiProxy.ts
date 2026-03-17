@@ -15,9 +15,17 @@ export function geminiProxyPlugin(): Plugin {
                     return;
                 }
 
-                // Read the request body
+                // Read the request body (max 64 KB to prevent large payload abuse)
+                const MAX_BODY_BYTES = 64 * 1024;
                 let body = '';
+                let bodyBytes = 0;
                 for await (const chunk of req) {
+                    bodyBytes += Buffer.byteLength(chunk);
+                    if (bodyBytes > MAX_BODY_BYTES) {
+                        res.writeHead(413, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: 'Request body too large' }));
+                        return;
+                    }
                     body += chunk.toString();
                 }
 
@@ -27,6 +35,12 @@ export function geminiProxyPlugin(): Plugin {
                 } catch {
                     res.writeHead(400, { 'Content-Type': 'application/json' });
                     res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+                    return;
+                }
+
+                if (typeof parsed.prompt !== 'string' || parsed.prompt.trim().length === 0) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'prompt must be a non-empty string' }));
                     return;
                 }
 

@@ -43,6 +43,12 @@ export default function App() {
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [adminReport, setAdminReport] = useState<string | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3000);
+  };
 
   // --- PERSIST TO LOCALSTORAGE ---
   useEffect(() => { saveWorkers(workers); }, [workers]);
@@ -55,8 +61,8 @@ export default function App() {
       l.workerId === workerId &&
       new Date(l.timestamp).toDateString() === new Date().toDateString()
     );
-    const lastLog = todayLogs[0];
-    return lastLog?.type === 'LOGIN';
+    const latestLog = todayLogs[0];
+    return latestLog?.type === 'LOGIN';
   }, [attendanceLogs]);
 
   // --- HANDLERS ---
@@ -130,7 +136,7 @@ export default function App() {
   const handleRegisterWorker = (worker: Worker) => {
     setWorkers(prev => [...prev, worker]);
     setCurrentView(AppView.ADMIN_DASHBOARD);
-    alert(`Worker ${worker.name} registered & KYC Verified.`);
+    showToast(`${worker.name} registered & KYC Verified.`);
   };
 
   const handleGenerateReport = async () => {
@@ -152,6 +158,11 @@ export default function App() {
   // --- RENDER ---
   return (
     <div className="h-full w-full bg-slate-900 text-white font-sans selection:bg-amber-500/30 overflow-hidden">
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 bg-green-700/90 border border-green-500/50 backdrop-blur-md rounded-xl text-white text-sm font-medium shadow-xl animate-slide-up pointer-events-none">
+          {toast}
+        </div>
+      )}
       {currentView === AppView.HOME && (
         <HomePage
           workers={workers}

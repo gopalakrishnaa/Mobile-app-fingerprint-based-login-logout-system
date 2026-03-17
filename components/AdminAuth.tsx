@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { hashPin, getAdminPinHash, saveAdminPinHash } from '../utils/storage';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+    hashPin,
+    verifyPin,
+    getAdminPinHash,
+    saveAdminPinHash,
+    isLockedOut,
+    recordFailedAttempt,
+    clearAuthAttempts,
+    adminAttemptsKey,
+} from '../utils/storage';
 
 interface AdminAuthProps {
     onAuthenticated: () => void;
@@ -10,23 +19,57 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({ onAuthenticated, onBack })
     const [pin, setPin] = useState('');
     const [confirmPin, setConfirmPin] = useState('');
     const [error, setError] = useState('');
-    const [isSettingUp, setIsSettingUp] = useState(!getAdminPinHash());
+    const [lockoutSecs, setLockoutSecs] = useState(0);
+    // Re-setup required if no hash stored, or stored hash is legacy (non-PBKDF2)
+    const [isSettingUp, setIsSettingUp] = useState(() => {
+        const h = getAdminPinHash();
+        if (!h) return true;
+        try { return (JSON.parse(h) as { v?: number }).v !== 2; } catch { return true; }
+    });
+    const lockoutTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        // Check lockout on mount
+        const { locked, remainingSecs } = isLockedOut(adminAttemptsKey);
+        if (locked) startLockoutCountdown(remainingSecs);
+        return () => { if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current); };
+    }, []);
+
+    const startLockoutCountdown = (secs: number) => {
+        setLockoutSecs(secs);
+        if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
+        lockoutTimerRef.current = window.setInterval(() => {
+            setLockoutSecs(prev => {
+                if (prev <= 1) { clearInterval(lockoutTimerRef.current!); return 0; }
+                return prev - 1;
+            });
+        }, 1000);
+    };
 
     const handleVerify = async () => {
+        if (lockoutSecs > 0) return;
+
         if (pin.length < 4) {
             setError('PIN must be at least 4 digits');
             return;
         }
 
         const storedHash = getAdminPinHash();
-        if (!storedHash) return;
+        if (!storedHash) { setIsSettingUp(true); return; }
 
-        const inputHash = await hashPin(pin);
-        if (inputHash === storedHash) {
+        const correct = await verifyPin(pin, storedHash);
+        if (correct) {
+            clearAuthAttempts(adminAttemptsKey);
             onAuthenticated();
         } else {
-            setError('Incorrect PIN');
+            const result = recordFailedAttempt(adminAttemptsKey);
             setPin('');
+            if (result.locked) {
+                setError('Too many failed attempts. Locked for 5 minutes.');
+                startLockoutCountdown(5 * 60);
+            } else {
+                setError(`Incorrect PIN. ${result.attemptsLeft} attempt${result.attemptsLeft !== 1 ? 's' : ''} remaining.`);
+            }
         }
     };
 
@@ -39,17 +82,17 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({ onAuthenticated, onBack })
             setError('PINs do not match');
             return;
         }
-
         const hash = await hashPin(pin);
         saveAdminPinHash(hash);
+        clearAuthAttempts(adminAttemptsKey);
         onAuthenticated();
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') {
-            isSettingUp ? handleSetup() : handleVerify();
-        }
+        if (e.key === 'Enter') isSettingUp ? handleSetup() : handleVerify();
     };
+
+    const locked = lockoutSecs > 0;
 
     return (
         <div className="flex flex-col h-full bg-gradient-dark">
@@ -79,7 +122,11 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({ onAuthenticated, onBack })
                             {isSettingUp ? 'Create Your PIN' : 'Enter Admin PIN'}
                         </h2>
                         <p className="text-slate-400 text-sm mt-1">
-                            {isSettingUp ? 'Set a PIN to protect contractor access' : 'Verify identity to access the dashboard'}
+                            {isSettingUp
+                                ? 'Set a PIN to protect contractor access'
+                                : locked
+                                    ? `Too many attempts — try again in ${lockoutSecs}s`
+                                    : 'Verify identity to access the dashboard'}
                         </p>
                     </div>
 
@@ -93,7 +140,8 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({ onAuthenticated, onBack })
                                 inputMode="numeric"
                                 pattern="[0-9]*"
                                 maxLength={8}
-                                className="w-full bg-slate-800/50 border border-slate-600 rounded-xl p-4 text-white text-center text-2xl tracking-[0.5em] font-mono focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all"
+                                disabled={locked}
+                                className="w-full bg-slate-800/50 border border-slate-600 rounded-xl p-4 text-white text-center text-2xl tracking-[0.5em] font-mono focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all disabled:opacity-50"
                                 placeholder="••••"
                                 value={pin}
                                 onChange={e => {
@@ -133,7 +181,8 @@ export const AdminAuth: React.FC<AdminAuthProps> = ({ onAuthenticated, onBack })
 
                         <button
                             onClick={isSettingUp ? handleSetup : handleVerify}
-                            className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-amber-900/30 mt-4 transform transition-all active:scale-95"
+                            disabled={locked}
+                            className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-amber-900/30 mt-4 transform transition-all active:scale-95 disabled:opacity-50"
                         >
                             {isSettingUp ? 'Set PIN & Enter' : 'Unlock'}
                         </button>
